@@ -1,6 +1,7 @@
 import { outputGeneric, OutputFormat, parseOutputFormat, getBanner, printBanner } from "./generic-output";
 import { enrichProjectAnalysis } from "./analysis-presenter";
 import chalk from 'chalk';
+import moment from 'moment';
 import { classify, MetricClassification } from '@repostem/engine';
 
 export { getBanner, printBanner };
@@ -137,6 +138,10 @@ export function outputDrift(result: any, format: OutputFormat = OutputFormat.TEX
   lines.push(chalk.gray(`  Commit: ${result.currentSnapshot?.commitHash?.substring(0, 7) ?? 'unknown'}`));
   lines.push(chalk.gray(`  Dirty: ${result.currentSnapshot?.dirty ? 'yes' : 'no'}`));
   lines.push(chalk.gray(`  Date: ${formatDate(result.currentSnapshot?.date)}`));
+  
+  const timeDelta = formatTimeDelta(result.previousSnapshot?.date, result.currentSnapshot?.date);
+  lines.push('');
+  lines.push(`${chalk.bold('Time Delta:')} ${chalk.gray(timeDelta)}`);
   lines.push('');
   
   // Risk Changes
@@ -276,6 +281,63 @@ function formatDate(timestamp: number | Date | undefined): string {
   if (!timestamp) return 'unknown';
   const date = timestamp instanceof Date ? timestamp : new Date(timestamp);
   return date.toISOString().split('T')[0];
+}
+
+export function formatTimeDelta(
+  previousDate?: Date | number | string,
+  currentDate?: Date | number | string
+): string {
+  if (previousDate == null || currentDate == null) return 'unknown';
+
+  const previousMoment = moment(previousDate);
+  const currentMoment = moment(currentDate);
+
+  if (!previousMoment.isValid() || !currentMoment.isValid()) return 'unknown';
+
+  // Math.abs keeps the delta positive even when snapshots are reversed
+  // (e.g. clock skew or a manual --since comparison against a newer snapshot).
+  const duration = moment.duration(Math.abs(currentMoment.diff(previousMoment)));
+
+  const formatUnit = (count: number, unit: string): string =>
+    `${count} ${unit}${count !== 1 ? 's' : ''}`;
+
+  const seconds = Math.floor(duration.asSeconds());
+  if (seconds < 60) {
+    return formatUnit(seconds, 'second');
+  }
+
+  const minutes = Math.floor(duration.asMinutes());
+  if (minutes < 60) {
+    return formatUnit(minutes, 'minute');
+  }
+
+  const hours = Math.floor(duration.asHours());
+  if (hours < 24) {
+    const remainingMinutes = duration.minutes();
+    if (remainingMinutes === 0) {
+      return formatUnit(hours, 'hour');
+    }
+    return `${formatUnit(hours, 'hour')} ${formatUnit(remainingMinutes, 'minute')}`;
+  }
+
+  const totalDays = Math.floor(duration.asDays());
+  if (totalDays < 30) {
+    const remainingHours = duration.hours();
+    if (remainingHours === 0) {
+      return formatUnit(totalDays, 'day');
+    }
+    return `${formatUnit(totalDays, 'day')} ${formatUnit(remainingHours, 'hour')}`;
+  }
+
+  // Derive months from total days (30-day months) so the 30-day boundary
+  // cleanly becomes "1 month" and gaps >= 1 year keep accumulating in months
+  // instead of wrapping modulo 12 via duration.years().
+  const months = Math.floor(totalDays / 30);
+  const days = totalDays % 30;
+  if (days === 0) {
+    return formatUnit(months, 'month');
+  }
+  return `${formatUnit(months, 'month')} ${formatUnit(days, 'day')}`;
 }
 
 function generateDriftSummary(result: any): string[] {
