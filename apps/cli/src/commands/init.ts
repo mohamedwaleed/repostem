@@ -198,6 +198,7 @@ async function performInitialization(
   progress.startSpinner('Initializing repository...');
 
   const result = await initializeRepo(repoPath, {
+    mode: 'db',
     storageType,
     storagePath,
     repoId,

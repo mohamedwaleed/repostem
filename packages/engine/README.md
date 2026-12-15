@@ -149,26 +149,30 @@ const classification = await classify('/path/to/repo');
 
 ### `initializeRepo(repositoryRoot: string, options: InitRepoOptions)`
 
-Initialize repository for snapshot persistence with SQLite or PostgreSQL.
+Choose `mode: 'local'` or `mode: 'db'` on every call. The `server` mode is reserved.
+
+Local mode writes the config without opening a database. Omitted ignore settings keep their existing values. Switching from database mode removes the storage settings and repository ID from the config and leaves the database untouched.
+
+```typescript
+const local = await initializeRepo('/path/to/repo', {
+  mode: 'local',
+  ignore: ['generated/**'],
+  respectGitignore: false
+});
+```
+
+Database mode requires a storage type (SQLite or PostgreSQL) and path. Pass the existing `repoId` when reconfiguring storage to preserve repository identity.
 
 ```typescript
 const result = await initializeRepo('/path/to/repo', {
+  mode: 'db',
   storageType: 'sqlite',
   storagePath: '.repostem.db',
   repoId: 'optional-existing-repo-id' // for reconfiguration
 });
-
-// Returns:
-{
-  success: boolean;
-  repoId: string;
-  config: RepoStemConfig;
-  migrationResult: MigrationResult;
-  message: string;
-}
 ```
 
-**Note**: When reconfiguring storage, provide the existing `repoId` to preserve repository identity.
+Both modes return `success`, the saved `config`, and a `message`. Database mode also returns `repoId` and `migrationResult`. In local mode, `repoId` is `undefined` and `migrationResult` is omitted.
 
 ### `isRepoInitialized(repositoryRoot: string)`
 
@@ -181,7 +185,7 @@ const initialized = isRepoInitialized('/path/to/repo');
 
 ### `resetPersistence(repositoryRoot: string)`
 
-Reset persistence by deleting all snapshots for a repository while keeping the repo record.
+In database mode, delete all snapshots while keeping the repository record. Local mode throws `Cannot reset persistence in local mode. Persistence requires db mode.`
 
 ```typescript
 const result = await resetPersistence('/path/to/repo');

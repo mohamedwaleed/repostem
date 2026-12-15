@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { loadConfig, getAllIgnorePatterns } from '../config-loader';
-import { writeFileSync, mkdirSync, rmSync, existsSync } from 'fs';
+import { loadConfig, getAllIgnorePatterns, getMode, updateConfigFile } from '../config-loader';
+import { initializeRepo } from '../../application/init-service';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'fs';
 import path from 'path';
 
 describe('Config Loader', () => {
@@ -51,6 +52,49 @@ describe('Config Loader', () => {
       
       expect(config.respectGitignore).toBe(true);
       expect(config.ignore).toEqual(['temp/**']);
+    });
+  });
+
+  describe('repository mode', () => {
+    it('writes a fresh local config and keeps its mode on updates', () => {
+      const configPath = updateConfigFile(testDir, { mode: 'local', respectGitignore: false });
+      const expected = { mode: 'local', respectGitignore: false, ignore: [] };
+      expect(JSON.parse(readFileSync(configPath, 'utf8'))).toStrictEqual(expected);
+      expect(loadConfig(testDir)).toEqual(expected);
+
+      updateConfigFile(testDir, { ignore: ['generated/**'] });
+      expect(getMode(testDir)).toBe('local');
+      expect(loadConfig(testDir).respectGitignore).toBe(false);
+    });
+
+    it('removes database keys and preserves ignore settings when switching to local', async () => {
+      const settings = { ignore: ['generated/**'], respectGitignore: false };
+      const configPath = updateConfigFile(testDir, {
+        mode: 'db',
+        storage_type: 'sqlite',
+        storage_path: 'repo.db',
+        repo_id: 'old-id',
+        ...settings
+      });
+      expect(loadConfig(testDir).mode).toBe('db');
+
+      const result = await initializeRepo(testDir, { mode: 'local' });
+      const expected = { mode: 'local', ...settings };
+      expect(JSON.parse(readFileSync(configPath, 'utf8'))).toStrictEqual(expected);
+      expect(loadConfig(testDir)).toEqual(expected);
+      expect(result.config).toEqual(expected);
+    });
+
+    it('infers legacy db mode only with both storage fields and prefers explicit modes', () => {
+      expect(getMode(testDir)).toBeNull();
+      updateConfigFile(testDir, { storage_type: 'sqlite' });
+      expect(getMode(testDir)).toBeNull();
+      updateConfigFile(testDir, { storage_path: 'repo.db' });
+      expect(getMode(testDir)).toBe('db');
+      updateConfigFile(testDir, { mode: 'local' });
+      expect(getMode(testDir)).toBe('local');
+      updateConfigFile(testDir, { mode: 'server' });
+      expect(getMode(testDir)).toBe('server');
     });
   });
 

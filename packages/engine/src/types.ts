@@ -106,8 +106,10 @@ export enum MetricClassification {
 }
 
 export type StorageType = 'sqlite' | 'postgresql';
+export type RepoStemMode = 'local' | 'db' | 'server';
 
 export interface RepoStemConfig {
+  mode?: RepoStemMode;
   ignore?: string[];
   respectGitignore?: boolean;
   storage_type?: StorageType;
@@ -146,20 +148,18 @@ export interface FileRiskAnalysisResult {
     hasCircularDependency: boolean;
 }
 
-export interface InitRepoOptions {
-  storageType: StorageType;
-  storagePath: string;
-  repoId?: string;
-}
+export type InitRepoOptions =
+  | { mode: 'local'; ignore?: string[]; respectGitignore?: boolean }
+  | { mode: 'db'; storageType: StorageType; storagePath: string; repoId?: string };
 
 /**
  * Result of initializing a repository
  */
 export interface InitRepoResult {
   success: boolean;
-  repoId: string;
+  repoId?: string;
   config: RepoStemConfig;
-  migrationResult: KnexMigrationResult;
+  migrationResult?: KnexMigrationResult;
   message: string;
 }
 

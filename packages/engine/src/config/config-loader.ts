@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import path from 'path';
 import { DEFAULT_IGNORE_PATTERNS } from './default-ignore-patterns';
-import { RepoStemConfig } from '../types';
+import { RepoStemConfig, RepoStemMode } from '../types';
 
 const CONFIG_FILE_NAME = '.repostem.json';
 const ALTERNATIVE_CONFIG_FILE_NAME = 'repostem.config.json';
@@ -58,6 +58,7 @@ export function getConfig(repositoryRoot: string): RepoStemConfig {
       const configContent = readFileSync(configPath, 'utf-8');
       const config = JSON.parse(configContent) as RepoStemConfig;
       return {
+        mode: config.mode,
         respectGitignore: config.respectGitignore ?? true,
         ignore: config.ignore || [],
         storage_type: config.storage_type,
@@ -73,6 +74,12 @@ export function getConfig(repositoryRoot: string): RepoStemConfig {
     respectGitignore: true,
     ignore: [],
   };
+}
+
+export function getMode(repositoryRoot: string): RepoStemMode | null {
+  const config = getConfig(repositoryRoot);
+  if (config.mode) return config.mode;
+  return config.storage_type && config.storage_path ? 'db' : null;
 }
 
 /**
@@ -94,6 +101,7 @@ export function createConfigFile(
   }
 
   const fullConfig: RepoStemConfig = {
+    mode: config.mode,
     respectGitignore: config.respectGitignore ?? true,
     ignore: config.ignore || [],
     storage_type: config.storage_type,

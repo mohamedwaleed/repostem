@@ -1,20 +1,35 @@
 import { AdapterFactory } from '../persistence/adapters';
 import { RepoRepository, SnapshotRepository } from '../persistence/repositories';
-import { runKnexMigrations, KnexMigrationResult } from '../persistence/knex-migration-runner';
-import { getConfig, updateConfigFile, isPersistenceConfigured } from "../config/config-loader";
+import { runKnexMigrations } from '../persistence/knex-migration-runner';
+import { getConfig, getMode, updateConfigFile, isPersistenceConfigured } from "../config/config-loader";
 import { InitRepoOptions, InitRepoResult, ResetPersistenceResult } from "../types";
 
 /**
- * Initialize a repository for persistence
- * 
- * @param repositoryRoot - The root path of the repository
- * @param options - Initialization options (storageType, storagePath)
- * @returns InitRepoResult with repoId and config
+ * Initialize a repository for local analysis or database persistence.
  */
 export async function initializeRepo(
   repositoryRoot: string,
   options: InitRepoOptions
 ): Promise<InitRepoResult> {
+  if (options.mode === 'local') {
+    updateConfigFile(repositoryRoot, {
+      mode: 'local',
+      ...(options.ignore !== undefined && { ignore: options.ignore }),
+      ...(options.respectGitignore !== undefined && { respectGitignore: options.respectGitignore }),
+      // Clear previous database settings when merging into an existing config.
+      storage_type: undefined,
+      storage_path: undefined,
+      repo_id: undefined,
+    });
+
+    return {
+      success: true,
+      repoId: undefined,
+      config: getConfig(repositoryRoot),
+      message: 'Repository initialized successfully in local mode.',
+    };
+  }
+
   const { storageType, storagePath, repoId: existingRepoId } = options;
 
   const adapter = AdapterFactory.createAdapterFromString(storageType, storagePath);
@@ -45,6 +60,7 @@ export async function initializeRepo(
     }
 
     updateConfigFile(repositoryRoot, {
+      mode: 'db',
       storage_type: storageType,
       storage_path: storagePath,
       repo_id: repoId,
@@ -93,6 +109,10 @@ export function isRepoInitialized(repositoryRoot: string): boolean {
  * @returns ResetPersistenceResult indicating success and number of snapshots deleted
  */
 export async function resetPersistence(repositoryRoot: string): Promise<ResetPersistenceResult> {
+  if (getMode(repositoryRoot) === 'local') {
+    throw new Error("Cannot reset persistence in local mode. Persistence requires db mode.");
+  }
+
   const config = getConfig(repositoryRoot);
 
   if (!config.storage_type || !config.storage_path || !config.repo_id) {

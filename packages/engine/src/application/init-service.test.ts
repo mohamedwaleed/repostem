@@ -1,4 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { AdapterFactory } from '../persistence/adapters';
+import { runKnexMigrations } from '../persistence/knex-migration-runner';
+import type { RepoStemConfig } from '../types';
 import { initializeRepo, isRepoInitialized, resetPersistence } from './init-service';
 
 // Mock database adapters
@@ -50,17 +53,12 @@ vi.mock('../persistence/knex-migration-runner', () => ({
 }));
 
 // Mock config functions
-const mockConfig = {
-    respectGitignore: true,
-    ignore: [],
-    storage_type: undefined as string | undefined,
-    storage_path: undefined as string | undefined,
-    repo_id: undefined as string | undefined
-};
+let mockConfig: RepoStemConfig;
 
 vi.mock('../config/config-loader', () => ({
     getConfig: vi.fn(() => ({ ...mockConfig })),
-    updateConfigFile: vi.fn((_repoPath: string, config: any) => {
+    getMode: vi.fn(() => mockConfig.mode ?? null),
+    updateConfigFile: vi.fn((_repoPath: string, config: Partial<RepoStemConfig>) => {
         Object.assign(mockConfig, config);
         return '/path/to/.repostem.json';
     }),
@@ -69,17 +67,41 @@ vi.mock('../config/config-loader', () => ({
     getAllIgnorePatterns: vi.fn(() => ['node_modules/**', '.git/**', 'dist/**'])
 }));
 
+beforeEach(() => {
+    vi.clearAllMocks();
+    mockConfig = { respectGitignore: true, ignore: [] };
+});
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
+
 describe('InitService - initializeRepo', () => {
-    beforeEach(() => {
-        mockConfig.storage_type = undefined;
-        mockConfig.storage_path = undefined;
-        mockConfig.repo_id = undefined;
+    it('initializes locally without generating an ID or accessing a database', async () => {
+        const randomUUID = vi.spyOn(crypto, 'randomUUID');
+        mockConfig.ignore = ['old/**'];
+
+        const result = await initializeRepo('/tmp/test-local', {
+            mode: 'local',
+            ignore: [],
+            respectGitignore: false
+        });
+
+        expect(result.success).toBe(true);
+        expect(result.message).toContain('local mode');
+        expect(result.repoId).toBeUndefined();
+        expect(result).not.toHaveProperty('migrationResult');
+        expect(result.config).toEqual({ mode: 'local', ignore: [], respectGitignore: false });
+        expect(randomUUID).not.toHaveBeenCalled();
+        expect(AdapterFactory.createAdapterFromString).not.toHaveBeenCalled();
+        expect(runKnexMigrations).not.toHaveBeenCalled();
     });
 
     describe('New Repository Initialization', () => {
         it('should initialize repository with new repo_id', async () => {
             const testRepoPath = '/tmp/test-repostem-init-repo';
             const result = await initializeRepo(testRepoPath, {
+                mode: 'db',
                 storageType: 'sqlite',
                 storagePath: '/tmp/test-repostem-init.db'
             });
@@ -89,17 +111,19 @@ describe('InitService - initializeRepo', () => {
             expect(result.repoId).toBeDefined();
             expect(typeof result.repoId).toBe('string');
             expect(result.config).toBeDefined();
+            expect(result.config.mode).toBe('db');
             expect(result.config.repo_id).toBe(result.repoId);
             expect(result.config.storage_type).toBe('sqlite');
             expect(result.config.storage_path).toBe('/tmp/test-repostem-init.db');
             expect(result.migrationResult).toBeDefined();
-            expect(result.migrationResult.success).toBe(true);
-            expect(result.migrationResult.migrationsRun).toBeDefined();
+            expect(result.migrationResult?.success).toBe(true);
+            expect(result.migrationResult?.migrationsRun).toBeDefined();
         });
 
         it('should generate a valid UUID for repo_id', async () => {
             const testRepoPath = '/tmp/test-repostem-uuid';
             const result = await initializeRepo(testRepoPath, {
+                mode: 'db',
                 storageType: 'sqlite',
                 storagePath: '/tmp/test-repostem-uuid.db'
             });
@@ -111,6 +135,7 @@ describe('InitService - initializeRepo', () => {
         it('should return success message with details', async () => {
             const testRepoPath = '/tmp/test-repostem-message';
             const result = await initializeRepo(testRepoPath, {
+                mode: 'db',
                 storageType: 'sqlite',
                 storagePath: '/tmp/test-repostem-message.db'
             });
@@ -125,6 +150,7 @@ describe('InitService - initializeRepo', () => {
             const testRepoPath = '/tmp/test-repostem-storage-types';
             
             const sqliteResult = await initializeRepo(testRepoPath, {
+                mode: 'db',
                 storageType: 'sqlite',
                 storagePath: '/tmp/test.db'
             });
@@ -138,6 +164,7 @@ describe('InitService - initializeRepo', () => {
             const existingRepoId = 'test-repo-id-12345';
             
             const result = await initializeRepo(testRepoPath, {
+                mode: 'db',
                 storageType: 'sqlite',
                 storagePath: '/tmp/test-repostem-reconfigure.db',
                 repoId: existingRepoId
@@ -146,6 +173,7 @@ describe('InitService - initializeRepo', () => {
             expect(result).toBeDefined();
             expect(result.success).toBe(true);
             expect(result.repoId).toBe(existingRepoId);
+            expect(result.config.mode).toBe('db');
             expect(result.config.repo_id).toBe(existingRepoId);
         });
 
@@ -154,12 +182,14 @@ describe('InitService - initializeRepo', () => {
             const originalRepoId = 'original-repo-id-999';
             
             const result1 = await initializeRepo(testRepoPath, {
+                mode: 'db',
                 storageType: 'sqlite',
                 storagePath: '/tmp/test-original.db',
                 repoId: originalRepoId
             });
 
             const result2 = await initializeRepo(testRepoPath, {
+                mode: 'db',
                 storageType: 'sqlite',
                 storagePath: '/tmp/test-new.db',
                 repoId: originalRepoId
@@ -171,7 +201,6 @@ describe('InitService - initializeRepo', () => {
 
     describe('Error Handling', () => {
         it('should handle migration failure', async () => {
-            const { runKnexMigrations } = await import('../persistence/knex-migration-runner');
             vi.mocked(runKnexMigrations).mockResolvedValueOnce({
                 success: false,
                 message: 'Migration failed: Table already exists',
@@ -182,20 +211,22 @@ describe('InitService - initializeRepo', () => {
 
             await expect(
                 initializeRepo(testRepoPath, {
+                    mode: 'db',
                     storageType: 'sqlite',
                     storagePath: '/tmp/test-fail.db'
                 })
             ).rejects.toThrow(/Migration failed/i);
+            expect(mockConfig.mode).toBeUndefined();
         });
 
         it('should disconnect from database on error', async () => {
-            const { runKnexMigrations } = await import('../persistence/knex-migration-runner');
             vi.mocked(runKnexMigrations).mockRejectedValueOnce(new Error('Connection failed'));
 
             const testRepoPath = '/tmp/test-repostem-disconnect';
 
             await expect(
                 initializeRepo(testRepoPath, {
+                    mode: 'db',
                     storageType: 'sqlite',
                     storagePath: '/tmp/test-disconnect.db'
                 })
@@ -205,12 +236,6 @@ describe('InitService - initializeRepo', () => {
 });
 
 describe('InitService - isRepoInitialized', () => {
-    beforeEach(() => {
-        mockConfig.storage_type = undefined;
-        mockConfig.storage_path = undefined;
-        mockConfig.repo_id = undefined;
-    });
-
     it('should return false when repo is not initialized', () => {
         const testRepoPath = '/tmp/test-repostem-not-initialized';
         const result = isRepoInitialized(testRepoPath);
@@ -256,14 +281,23 @@ describe('InitService - isRepoInitialized', () => {
 });
 
 describe('InitService - resetPersistence', () => {
-    beforeEach(() => {
-        mockConfig.storage_type = undefined;
-        mockConfig.storage_path = undefined;
-        mockConfig.repo_id = undefined;
+    it('rejects local mode even when stale database settings remain', async () => {
+        mockConfig = {
+            mode: 'local',
+            storage_type: 'sqlite',
+            storage_path: '/tmp/test.db',
+            repo_id: 'test-repo-id'
+        };
+
+        await expect(resetPersistence('/tmp/test')).rejects.toThrow(
+            'Cannot reset persistence in local mode. Persistence requires db mode.'
+        );
+        expect(AdapterFactory.createAdapterFromString).not.toHaveBeenCalled();
     });
 
     describe('Successful Reset', () => {
         it('should reset persistence and delete snapshots', async () => {
+            mockConfig.mode = 'db';
             mockConfig.storage_type = 'sqlite';
             mockConfig.storage_path = '/tmp/test-repostem-reset.db';
             mockConfig.repo_id = 'test-repo-id';
@@ -323,6 +357,7 @@ describe('InitService - resetPersistence', () => {
         });
 
         it('should throw error when repo_id is missing', async () => {
+            mockConfig.mode = 'db';
             mockConfig.storage_type = 'sqlite';
             mockConfig.storage_path = '/tmp/test.db';
             mockConfig.repo_id = undefined;
