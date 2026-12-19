@@ -33,6 +33,8 @@ export * from './types';
 export {
     checkConfigFile,
     getConfig,
+    getMode,
+    autoMigrateMode,
     createConfigFile,
     updateConfigFile,
     addConfig,
