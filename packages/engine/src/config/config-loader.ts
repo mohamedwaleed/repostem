@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import path from 'path';
 import { DEFAULT_IGNORE_PATTERNS } from './default-ignore-patterns';
-import { RepoStemConfig } from '../types';
+import { RepoStemConfig, RepoStemMode } from '../types';
 
 const CONFIG_FILE_NAME = '.repostem.json';
 const ALTERNATIVE_CONFIG_FILE_NAME = 'repostem.config.json';
@@ -60,6 +60,7 @@ export function getConfig(repositoryRoot: string): RepoStemConfig {
       return {
         respectGitignore: config.respectGitignore ?? true,
         ignore: config.ignore || [],
+        mode: config.mode,
         storage_type: config.storage_type,
         storage_path: config.storage_path,
         repo_id: config.repo_id,
@@ -96,6 +97,7 @@ export function createConfigFile(
   const fullConfig: RepoStemConfig = {
     respectGitignore: config.respectGitignore ?? true,
     ignore: config.ignore || [],
+    mode: config.mode,
     storage_type: config.storage_type,
     storage_path: config.storage_path,
     repo_id: config.repo_id,
@@ -144,14 +146,47 @@ export function addConfig(
   return updateConfigFile(repositoryRoot, { [key]: value });
 }
 
+function inferLegacyMode(config: RepoStemConfig): RepoStemMode | null {
+  return config.storage_type && config.storage_path ? 'db' : null;
+}
+
 /**
- * Check if persistence is configured
- * @param repositoryRoot - The root path of the repository
- * @returns True if storage_type, storage_path, and repo_id are set
+ * Resolve the explicit mode or infer database mode from legacy storage settings.
+ * Returns null when no mode can be determined. Never writes to the config file.
+ */
+export function getMode(repositoryRoot: string): RepoStemMode | null {
+  const config = getConfig(repositoryRoot);
+  return config.mode ?? inferLegacyMode(config);
+}
+
+/**
+ * Persist an inferred mode in an existing legacy config, preserving unknown fields.
+ * Leave missing, malformed, explicit, and uninferable configurations untouched.
+ */
+export function autoMigrateMode(repositoryRoot: string): void {
+  const configPath = getConfigPath(repositoryRoot);
+  if (!existsSync(configPath)) return;
+
+  const content = readFileSync(configPath, 'utf-8');
+  let config: RepoStemConfig;
+  try {
+    config = JSON.parse(content);
+  } catch {
+    return;
+  }
+
+  if (!config || config.mode !== undefined) return;
+  const mode = inferLegacyMode(config);
+  if (mode) {
+    writeFileSync(configPath, JSON.stringify({ ...config, mode }, null, 2), 'utf-8');
+  }
+}
+
+/**
+ * Check whether the explicit or inferred mode is database mode, regardless of repo_id.
  */
 export function isPersistenceConfigured(repositoryRoot: string): boolean {
-  const config = getConfig(repositoryRoot);
-  return !!(config.storage_type && config.storage_path && config.repo_id);
+  return getMode(repositoryRoot) === 'db';
 }
 
 export function getAllIgnorePatterns(repositoryRoot: string): string[] {

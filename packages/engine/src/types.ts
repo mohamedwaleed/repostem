@@ -107,7 +107,10 @@ export enum MetricClassification {
 
 export type StorageType = 'sqlite' | 'postgresql';
 
+export type RepoStemMode = 'local' | 'db' | 'server';
+
 export interface RepoStemConfig {
+  mode?: RepoStemMode;
   ignore?: string[];
   respectGitignore?: boolean;
   storage_type?: StorageType;

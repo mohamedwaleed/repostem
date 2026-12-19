@@ -346,6 +346,14 @@ Measures the evolution of a file's hotspot status between two snapshots.
 
 ## Configuration
 
+### Repository mode
+
+`getMode(repositoryRoot)` reads `.repostem.json` first and falls back to `repostem.config.json`. An explicit `mode` (`local`, `db`, or `server`) takes precedence over storage settings. Without a mode, both `storage_type` and `storage_path` must be populated to infer `db`. Otherwise the result is `null`, including for missing and ignore-only configs. Set `"mode": "local"` to select local mode explicitly.
+
+`isPersistenceConfigured(repositoryRoot)` returns true only for `db`. Neither function writes to disk or requires `repo_id`.
+
+Call `autoMigrateMode(repositoryRoot)` to save an inferred `"mode": "db"` in the same file. It silently preserves all other properties and skips missing, malformed, explicitly configured, or uninferable files. Repeated calls leave the migrated file untouched.
+
 ### Ignore Patterns
 
 The engine respects `.gitignore` and additional ignore patterns. You can configure custom ignore patterns through the config loader.
